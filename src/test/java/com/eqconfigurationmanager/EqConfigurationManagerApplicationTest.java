@@ -1,0 +1,36 @@
+package com.eqconfigurationmanager;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class EqConfigurationManagerApplicationTest {
+
+    @Test
+    void startsAndServesIdentity() throws Exception {
+        try (var context = EqConfigurationManagerApplication.start(
+                "--app.desktop.enabled=false", "--server.address=127.0.0.1", "--server.port=0")) {
+            int port = ((WebServerApplicationContext) context).getWebServer().getPort();
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/identity"))
+                    .timeout(Duration.ofSeconds(5))
+                    .build();
+            var response = context.getBean(HttpClient.class)
+                    .send(request, HttpResponse.BodyHandlers.ofString());
+
+            assertEquals(200, response.statusCode());
+            assertEquals("application/json", response.headers().firstValue("Content-Type").orElseThrow());
+            var identity = context.getBean(JsonMapper.class).readTree(response.body());
+            assertEquals("EQ Configuration Manager", identity.path("name").stringValue());
+            assertTrue(identity.path("version").stringValue().matches("\\d+\\.\\d+\\.\\d+.*"));
+        }
+    }
+}
