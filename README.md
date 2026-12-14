@@ -28,11 +28,36 @@ Check the REST endpoint with `curl http://localhost:18765/api/identity`:
 
 The JUnit 5 startup test starts embedded Tomcat on a temporary loopback port with the window disabled and verifies the response over HTTP.
 
+## Local EverQuest installations
+
+On Windows, the app checks `%PUBLIC%\Daybreak Game Company\Installed Games\EverQuest`, normally under `C:\Users\Public`. If your copy is elsewhere, open **Advanced Tools → Open Game Directory** in the EverQuest LaunchPad to find it. Use **Add Folder** to register that folder or another installation. Select an installation to see its characters by server and click **Refresh** to rescan after changes. [Daybreak installation locations](https://help.daybreakgames.com/hc/en-us/articles/360033746593-How-Do-I-Repair-or-Uninstall-the-Game) · [Daybreak LaunchPad instructions](https://help.daybreakgames.com/hc/en-us/articles/360001881808-How-do-I-delete-and-regenerate-general-files-for-EverQuest)
+
+The inventory comes from top-level `Character_Server.ini` and `UI_Character_Server.ini` filenames, including class-suffixed files such as `UI_Character_Server_WAR.ini`. The scan groups case variants and persona files under one character per server per installation. It reads filenames only. An old file can therefore still appear in the list after a server transfer or rename. If a registered folder is unavailable, the app shows its last saved scan. [Daybreak character filename guide](https://help.daybreakgames.com/hc/en-us/articles/360001881808-How-do-I-delete-and-regenerate-general-files-for-EverQuest) · [Persona filename examples](https://www.redguides.com/community/threads/character-ini-files-are-potentially-changing-due-to-the-persona-changes.88371/)
+
+### macOS test folder
+
+The app checks `~/Library/Application Support/EQConfigurationManager/everquest-test` for local test files. To try discovery with synthetic filenames, create the folder and a pair of empty files, then click **Refresh** in the app.
+
+```sh
+eq_test_dir="$HOME/Library/Application Support/EQConfigurationManager/everquest-test"
+mkdir -p "$eq_test_dir"
+touch "$eq_test_dir/Aster_vox.ini" "$eq_test_dir/UI_Aster_vox_WAR.ini"
+```
+
+To pull real files, run the helper from the Mac. It uses `scp` in SFTP mode and requires a reachable OpenSSH Server on the gaming PC. Use your Windows SSH username and the PC's LAN hostname, IP address, or a configured SSH alias. [Microsoft OpenSSH Server setup](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse)
+
+```sh
+bash scripts/import-everquest-test.sh player@gaming-pc
+bash scripts/import-everquest-test.sh player@gaming-pc '/D:/Games/EverQuest'
+```
+
+The script copies top-level INI files with an underscore in their name. Rerunning it replaces matching local filenames and keeps other local files. To keep imports from separate machines apart, supply an absolute local directory as the third argument and register it with **Add Folder**. Click **Refresh** after each import.
+
 ## Local networking
 
 Each instance runs its own HTTP server and has a client for contacting peers directly. The application has no central server or database. Users will explicitly initiate configuration transfers.
 
-The planned discovery protocol uses UDP broadcast on port 18766. The design calls for a broadcast on startup, responses to startup broadcasts, announcements every 45 seconds or when updates become available, and a two-minute offline timeout. Initial peer status queries are planned over HTTP. Discovery, transfers, and EverQuest file parsing are future work.
+The planned discovery protocol uses UDP broadcast on port 18766. The design calls for a broadcast on startup, responses to startup broadcasts, announcements every 45 seconds or when updates become available, and a two-minute offline timeout. Initial peer status queries are planned over HTTP. Network peer discovery and app-managed transfers are future work.
 
 ### Windows Firewall
 
@@ -48,4 +73,4 @@ The application directory service creates the directory when first requested.
 | macOS | `~/Library/Application Support/EQConfigurationManager` |
 | Other | `~/.eq-configuration-manager` |
 
-The planned storage files are `config.json` for application settings and `peers.json` for known peers.
+`installations.json` stores registered paths and the last scan of their character names, server identifiers, and matching filenames. The planned storage files are `config.json` for application settings and `peers.json` for known network peers.

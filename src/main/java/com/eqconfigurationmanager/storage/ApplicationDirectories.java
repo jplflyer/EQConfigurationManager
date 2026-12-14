@@ -16,6 +16,10 @@ public class ApplicationDirectories {
         return Files.createDirectories(resolve());
     }
 
+    public Path macTestInstallation() {
+        return resolve().resolve("everquest-test");
+    }
+
     private Path resolve() {
         String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
         Path home = Path.of(System.getProperty("user.home"));
