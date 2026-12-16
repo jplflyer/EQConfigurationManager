@@ -15,6 +15,7 @@ final class PeerDirectory {
 
     private static final int MAX_PEERS = 256;
     private static final long OFFLINE_AFTER = Duration.ofMinutes(2).toNanos();
+    private static final long HTTP_RECHECK_INTERVAL = Duration.ofSeconds(30).toNanos();
     private final Map<UUID, Observation> peers = new LinkedHashMap<>();
 
     synchronized boolean observe(DiscoveryPacket packet, Inet4Address address, long now) {
@@ -31,16 +32,20 @@ final class PeerDirectory {
             return false;
         }
         HttpStatus http = newPresence ? HttpStatus.NOT_CHECKED : previous.http();
-        peers.put(packet.id(), new Observation(packet.name(), address, http, now));
+        long lastProbe = newPresence ? 0 : previous.lastProbe();
+        peers.put(packet.id(), new Observation(packet.name(), address, http, now, lastProbe));
         return true;
     }
 
-    synchronized boolean beginProbe(UUID id, Inet4Address address) {
+    synchronized boolean beginProbe(UUID id, Inet4Address address, long now) {
         Observation peer = peers.get(id);
-        if (peer == null || !peer.address().equals(address) || peer.http() != HttpStatus.NOT_CHECKED) {
+        if (peer == null || !peer.address().equals(address) || peer.http() == HttpStatus.CHECKING) {
             return false;
         }
-        peers.put(id, peer.withHttp(HttpStatus.CHECKING));
+        if (peer.http() != HttpStatus.NOT_CHECKED && now - peer.lastProbe() < HTTP_RECHECK_INTERVAL) {
+            return false;
+        }
+        peers.put(id, new Observation(peer.name(), peer.address(), HttpStatus.CHECKING, peer.lastSeen(), now));
         return true;
     }
 
@@ -64,13 +69,13 @@ final class PeerDirectory {
                 .toList();
     }
 
-    private record Observation(String name, Inet4Address address, HttpStatus http, long lastSeen) {
+    private record Observation(String name, Inet4Address address, HttpStatus http, long lastSeen, long lastProbe) {
         boolean online(long now) {
             return now - lastSeen < OFFLINE_AFTER;
         }
 
         Observation withHttp(HttpStatus updated) {
-            return new Observation(name, address, updated, lastSeen);
+            return new Observation(name, address, updated, lastSeen, lastProbe);
         }
     }
 }

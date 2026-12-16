@@ -4,10 +4,12 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 
-import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -29,10 +31,9 @@ final class PeersDialog {
     private final RemoteCopies copies;
     private final PeerTable model = new PeerTable();
     private final JTable table = new JTable(model);
-    private final JCheckBox copyAllowed = new JCheckBox("Allow Copy From This Machine");
     private final JLabel status = new JLabel(" ");
     private final JPanel content = new JPanel(new BorderLayout(0, 8));
-    private boolean saving;
+    private final Map<UUID, Boolean> pendingPermissions = new HashMap<>();
 
     private PeersDialog(PeerDiscovery discovery, RemoteCopies copies) {
         this.discovery = discovery;
@@ -43,17 +44,11 @@ final class PeersDialog {
         renderer.putClientProperty("html.disable", true);
         table.setDefaultRenderer(Object.class, renderer);
 
-        copyAllowed.setToolTipText("Let the selected peer pull character configurations from this computer.");
-        copyAllowed.addActionListener(event -> changeAccess());
-        table.getSelectionModel().addListSelectionListener(event -> updateAccess());
-
         var rows = new JScrollPane(table);
-        rows.setPreferredSize(new Dimension(600, 190));
-        var footer = new JPanel(new BorderLayout(0, 6));
-        footer.add(copyAllowed, BorderLayout.NORTH);
-        footer.add(status, BorderLayout.SOUTH);
+        rows.setPreferredSize(new Dimension(680, 190));
+        table.getColumnModel().getColumn(PeerTable.COPY_ACCESS).setPreferredWidth(155);
         content.add(rows, BorderLayout.CENTER);
-        content.add(footer, BorderLayout.SOUTH);
+        content.add(status, BorderLayout.SOUTH);
     }
 
     static void show(Component parent, PeerDiscovery discovery, RemoteCopies copies) {
@@ -71,7 +66,7 @@ final class PeersDialog {
     private void refresh() {
         var selected = model.peerAt(table.getSelectedRow());
         var snapshot = discovery.snapshot();
-        model.update(snapshot, copies);
+        model.update(snapshot);
         if (selected != null) {
             for (int row = 0; row < snapshot.size(); row++) {
                 if (snapshot.get(row).id().equals(selected.id())) {
@@ -80,8 +75,7 @@ final class PeersDialog {
                 }
             }
         }
-        updateAccess();
-        status.setText(saving ? "Saving copy access…" : switch (discovery.state()) {
+        status.setText(!pendingPermissions.isEmpty() ? "Saving copy access…" : switch (discovery.state()) {
             case DISABLED -> "Peer discovery is disabled.";
             case STARTING -> "Peer discovery is starting…";
             case UNAVAILABLE -> "Peer discovery is unavailable. See the application log.";
@@ -89,24 +83,9 @@ final class PeersDialog {
         });
     }
 
-    private void updateAccess() {
-        Peer peer = model.peerAt(table.getSelectedRow());
-        boolean allowed = peer != null && copies.isAllowed(peer.id());
-        if (!saving) {
-            copyAllowed.setSelected(allowed);
-        }
-        copyAllowed.setEnabled(!saving && peer != null && (peer.online() || allowed));
-    }
-
-    private void changeAccess() {
-        Peer peer = model.peerAt(table.getSelectedRow());
-        if (peer == null || saving) {
-            return;
-        }
-        boolean allowed = copyAllowed.isSelected();
-        saving = true;
-        table.setEnabled(false);
-        updateAccess();
+    private void changeAccess(Peer peer, boolean allowed) {
+        pendingPermissions.put(peer.id(), allowed);
+        model.permissionChanged(peer.id());
         status.setText("Saving copy access…");
         new SwingWorker<Void, Void>() {
             @Override
@@ -117,9 +96,9 @@ final class PeersDialog {
 
             @Override
             protected void done() {
-                saving = false;
-                table.setEnabled(true);
+                pendingPermissions.remove(peer.id());
                 refresh();
+                model.permissionChanged(peer.id());
                 try {
                     get();
                 } catch (ExecutionException e) {
@@ -134,18 +113,31 @@ final class PeersDialog {
         }.execute();
     }
 
-    private static class PeerTable extends AbstractTableModel {
+    private class PeerTable extends AbstractTableModel {
 
-        private static final String[] COLUMNS = {"Machine", "Address", "Discovery", "HTTP", "Copy access"};
+        private static final int COPY_ACCESS = 4;
+        private static final String[] COLUMNS = {"Machine", "Address", "Discovery", "HTTP", "Can copy my configs"};
         private List<Peer> peers = List.of();
         private List<Boolean> allowed = List.of();
 
-        void update(List<Peer> snapshot, RemoteCopies copies) {
+        void update(List<Peer> snapshot) {
             var permissions = snapshot.stream().map(peer -> copies.isAllowed(peer.id())).toList();
             if (!peers.equals(snapshot) || !allowed.equals(permissions)) {
+                if (table.isEditing()) {
+                    table.getCellEditor().cancelCellEditing();
+                }
                 peers = snapshot;
                 allowed = permissions;
                 fireTableDataChanged();
+            }
+        }
+
+        void permissionChanged(UUID peerId) {
+            for (int row = 0; row < peers.size(); row++) {
+                if (peers.get(row).id().equals(peerId)) {
+                    fireTableCellUpdated(row, COPY_ACCESS);
+                    return;
+                }
             }
         }
 
@@ -169,6 +161,25 @@ final class PeersDialog {
         }
 
         @Override
+        public Class<?> getColumnClass(int column) {
+            return column == COPY_ACCESS ? Boolean.class : String.class;
+        }
+
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            Peer peer = peers.get(row);
+            return column == COPY_ACCESS && !pendingPermissions.containsKey(peer.id())
+                    && (peer.online() || allowed.get(row));
+        }
+
+        @Override
+        public void setValueAt(Object value, int row, int column) {
+            if (value instanceof Boolean enabled && isCellEditable(row, column) && !enabled.equals(allowed.get(row))) {
+                changeAccess(peers.get(row), enabled);
+            }
+        }
+
+        @Override
         public Object getValueAt(int row, int column) {
             Peer peer = peers.get(row);
             return switch (column) {
@@ -181,7 +192,7 @@ final class PeersDialog {
                     case REACHABLE -> "Reachable";
                     case UNREACHABLE -> "Unavailable";
                 } : " ";
-                case 4 -> allowed.get(row) ? "Allowed" : " ";
+                case COPY_ACCESS -> pendingPermissions.getOrDefault(peer.id(), allowed.get(row));
                 default -> throw new IndexOutOfBoundsException(column);
             };
         }

@@ -46,6 +46,66 @@
     </dependencies>
 
     <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-antrun-plugin</artifactId>
+                    <version>3.1.0</version>
+                    <executions>
+                        <execution>
+                            <id>package-app-image</id>
+                            <phase>verify</phase>
+                            <goals>
+                                <goal>run</goal>
+                            </goals>
+                            <configuration>
+                                <target>
+                                    <condition property="jpackage.host.matches">
+                                        <os family="${jpackage.os.family}"/>
+                                    </condition>
+                                    <fail unless="jpackage.host.matches"
+                                          message="Build this app image on ${jpackage.os.family}."/>
+
+                                    <loadresource property="jpackage.app.version">
+                                        <string value="${project.version}"/>
+                                        <filterchain>
+                                            <tokenfilter>
+                                                <replaceregex pattern="[-+].*$" replace=""/>
+                                                <replaceregex pattern="^0(?=\.|$)" replace="${jpackage.minimum.major}"/>
+                                            </tokenfilter>
+                                        </filterchain>
+                                    </loadresource>
+
+                                    <delete dir="${project.build.directory}/jpackage-input"/>
+                                    <mkdir dir="${project.build.directory}/jpackage-input"/>
+                                    <copy file="${project.build.directory}/${project.build.finalName}.jar"
+                                          todir="${project.build.directory}/jpackage-input"/>
+                                    <delete dir="${project.build.directory}/dist/${jpackage.image.name}"/>
+
+                                    <exec executable="${jpackage.executable}" failonerror="true">
+                                        <arg value="--type"/>
+                                        <arg value="app-image"/>
+                                        <arg value="--name"/>
+                                        <arg value="${project.name}"/>
+                                        <arg value="--description"/>
+                                        <arg value="${project.description}"/>
+                                        <arg value="--app-version"/>
+                                        <arg value="${jpackage.app.version}"/>
+                                        <arg value="--input"/>
+                                        <arg value="${project.build.directory}/jpackage-input"/>
+                                        <arg value="--main-jar"/>
+                                        <arg value="${project.build.finalName}.jar"/>
+                                        <arg value="--dest"/>
+                                        <arg value="${project.build.directory}/dist"/>
+                                    </exec>
+                                </target>
+                            </configuration>
+                        </execution>
+                    </executions>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -66,4 +126,42 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>windows</id>
+            <properties>
+                <jpackage.os.family>windows</jpackage.os.family>
+                <jpackage.executable>${java.home}/bin/jpackage.exe</jpackage.executable>
+                <jpackage.image.name>${project.name}</jpackage.image.name>
+                <jpackage.minimum.major>0</jpackage.minimum.major>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>macos</id>
+            <properties>
+                <jpackage.os.family>mac</jpackage.os.family>
+                <jpackage.executable>${java.home}/bin/jpackage</jpackage.executable>
+                <jpackage.image.name>${project.name}.app</jpackage.image.name>
+                <!-- The macOS jpackage bundle version requires a positive first component. -->
+                <jpackage.minimum.major>1</jpackage.minimum.major>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

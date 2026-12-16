@@ -202,7 +202,7 @@ public class PeerDiscovery {
         if (!ongoingProbes.tryAcquire()) {
             return;
         }
-        if (!peers.beginProbe(id, address)) {
+        if (!peers.beginProbe(id, address, System.nanoTime())) {
             ongoingProbes.release();
             return;
         }
@@ -214,6 +214,11 @@ public class PeerDiscovery {
                 .whenComplete((response, failure) -> {
                     peers.finishProbe(id, address, failure == null && response.statusCode() == 200);
                     ongoingProbes.release();
+                    if (failure != null) {
+                        log.debug("HTTP identity check failed for {}", endpoint, failure);
+                    } else if (response.statusCode() != 200) {
+                        log.debug("HTTP identity check for {} returned {}", endpoint, response.statusCode());
+                    }
                 });
     }
 

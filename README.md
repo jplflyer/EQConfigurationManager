@@ -28,6 +28,16 @@ Check the REST endpoint with `curl http://localhost:18765/api/identity`:
 
 The JUnit 5 startup test starts embedded Tomcat on a temporary loopback port with the window disabled and verifies the response over HTTP.
 
+## Package a self-contained app
+
+Run the packaging command on the target operating system with Maven using JDK 21. During `verify`, the selected profile uses that JDK's `jpackage` to bundle the executable JAR, its dependencies, and a Java runtime. The app images are ready to run and can be moved as a whole to another computer with the same operating system and CPU architecture. [JDK 21 packaging documentation](https://docs.oracle.com/en/java/javase/21/docs/specs/man/jpackage.html)
+
+On Windows, run `mvn clean verify -Pwindows`. Launch **EQ Configuration Manager.exe** inside `target/dist/EQ Configuration Manager`.
+
+On macOS, run `mvn clean verify -Pmacos`. Open **EQ Configuration Manager.app** in `target/dist`.
+
+Bundle metadata uses the numeric part of the Maven version. On macOS, a zero major component becomes one to meet the bundle version requirement. The app and its JAR carry the full Maven version. A build without either profile creates the executable JAR alone.
+
 ## Local EverQuest installations
 
 On Windows, the app checks `%PUBLIC%\Daybreak Game Company\Installed Games\EverQuest`, normally under `C:\Users\Public`. If your copy is elsewhere, open **Advanced Tools → Open Game Directory** in the EverQuest LaunchPad to find it. Use **Add Folder** to register that folder or another installation. Select an installation to see its characters by server and click **Refresh** to rescan after changes. [Daybreak installation locations](https://help.daybreakgames.com/hc/en-us/articles/360033746593-How-Do-I-Repair-or-Uninstall-the-Game) · [Daybreak LaunchPad instructions](https://help.daybreakgames.com/hc/en-us/articles/360001881808-How-do-I-delete-and-regenerate-general-files-for-EverQuest)
@@ -59,7 +69,7 @@ The script copies top-level INI files with an underscore in their name. Rerunnin
 
 ## Copy character configurations
 
-For a network copy, open **Peers** on the machine that has the files. Select the receiving machine and check **Allow Copy From This Machine**. The receiving machine can then select this source in **Copy**. The permission is saved for that peer. Clear the checkbox on the source to revoke it.
+For a network copy, open **Peers** on the machine that has the files. In the **Can copy my configs** column, check the box for each machine you want to allow. Each checked machine can select this source in **Copy**. Permissions are saved individually. Clear a machine's checkbox to revoke its access.
 
 On the machine that will receive the files, select an installation and open **Copy**. The four actions open the same dialog. New-character and different-machine copies start with all categories checked. New-persona copies start with UI and hotkeys checked. Switching back starts with no categories checked.
 
