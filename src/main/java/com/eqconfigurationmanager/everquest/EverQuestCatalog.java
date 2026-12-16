@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
@@ -61,7 +62,7 @@ public class EverQuestCatalog {
                 scanned.add(new Installation(entry.getValue().directory(), entry.getValue().characters(), false));
             }
         }
-        return saveIfChanged(file, previous, scanned);
+        return saveIfChanged(file, previous, previous.withInstallations(scanned));
     }
 
     public synchronized Catalog add(Path directory) throws IOException {
@@ -73,11 +74,44 @@ public class EverQuestCatalog {
         for (int index = 0; index < updated.size(); index++) {
             if (Path.of(updated.get(index).directory()).equals(Path.of(added.directory()))) {
                 updated.set(index, added);
-                return saveIfChanged(file, previous, updated);
+                return saveIfChanged(file, previous, previous.withInstallations(updated));
             }
         }
         updated.add(added);
-        return saveIfChanged(file, previous, updated);
+        return saveIfChanged(file, previous, previous.withInstallations(updated));
+    }
+
+    public synchronized Catalog setManagedServers(List<Server> servers) throws IOException {
+        Path file = catalogFile();
+        Catalog previous = read(file);
+        Map<String, Server> updated = new TreeMap<>();
+        previous.servers().forEach(server -> updated.put(server.name(), server));
+        servers.forEach(server -> updated.put(server.name(), server));
+        return saveIfChanged(file, previous, new Catalog(previous.installations(), List.copyOf(updated.values()),
+                previous.machineName(), previous.characterSources()));
+    }
+
+    public synchronized Catalog setMachineName(String name) throws IOException {
+        String machineName = Objects.requireNonNull(name).strip();
+        if (machineName.isEmpty()) {
+            throw new IllegalArgumentException("Enter a name for this machine.");
+        }
+        Path file = catalogFile();
+        Catalog previous = read(file);
+        return saveIfChanged(file, previous, new Catalog(previous.installations(), previous.servers(),
+                machineName, previous.characterSources()));
+    }
+
+    public synchronized Catalog setCharacterSource(CharacterConfig character, MachineSource source) throws IOException {
+        Path file = catalogFile();
+        Catalog previous = read(file);
+        List<CharacterSource> sources = new ArrayList<>(previous.characterSources());
+        sources.removeIf(entry -> entry.matches(character));
+        if (source != null) {
+            sources.add(new CharacterSource(character.server(), character.name(), source));
+        }
+        return saveIfChanged(file, previous, new Catalog(previous.installations(), previous.servers(),
+                previous.machineName(), sources));
     }
 
     private Path defaultDirectory() {
@@ -140,8 +174,7 @@ public class EverQuestCatalog {
         }
     }
 
-    private Catalog saveIfChanged(Path file, Catalog previous, List<Installation> installations) throws IOException {
-        Catalog updated = new Catalog(installations);
+    private Catalog saveIfChanged(Path file, Catalog previous, Catalog updated) throws IOException {
         if (!updated.equals(previous)) {
             Path temporary = Files.createTempFile(file.getParent(), "installations-", ".tmp");
             try {
@@ -158,9 +191,74 @@ public class EverQuestCatalog {
         return updated;
     }
 
-    public record Catalog(List<Installation> installations) {
+    public record Catalog(List<Installation> installations, List<Server> servers, String machineName,
+            List<CharacterSource> characterSources) {
         public Catalog {
             installations = List.copyOf(installations);
+            servers = servers == null ? List.of() : List.copyOf(servers);
+            characterSources = characterSources == null ? List.of() : List.copyOf(characterSources);
+        }
+
+        public Catalog(List<Installation> installations) {
+            this(installations, List.of(), null, List.of());
+        }
+
+        private Catalog withInstallations(List<Installation> scanned) {
+            Map<String, Server> known = new TreeMap<>();
+            servers.forEach(server -> known.put(server.name(), server));
+            for (Installation installation : scanned) {
+                for (CharacterConfig character : installation.characters()) {
+                    known.putIfAbsent(character.server(), new Server(character.server(), true));
+                }
+            }
+            return new Catalog(scanned, List.copyOf(known.values()), machineName, characterSources);
+        }
+
+        public List<CharacterConfig> managedCharacters(Installation installation) {
+            return installation.characters().stream()
+                    .filter(character -> servers.stream().noneMatch(
+                            server -> !server.managed() && server.name().equals(character.server())))
+                    .toList();
+        }
+
+        public MachineSource sourceFor(CharacterConfig character) {
+            return characterSources.stream().filter(entry -> entry.matches(character))
+                    .map(CharacterSource::source).findFirst().orElse(null);
+        }
+
+        public String sourceLabel(CharacterConfig character) {
+            MachineSource source = sourceFor(character);
+            if (source == null) {
+                return "Unassigned";
+            }
+            if (source.local()) {
+                return machineName == null ? "This machine" : machineName + " (this machine)";
+            }
+            return source.name();
+        }
+    }
+
+    public record Server(String name, boolean managed) {
+        public Server {
+            name = Objects.requireNonNull(name).toLowerCase(Locale.ROOT);
+        }
+    }
+
+    public record CharacterSource(String server, String character, MachineSource source) {
+        boolean matches(CharacterConfig config) {
+            return server.equalsIgnoreCase(config.server()) && character.equalsIgnoreCase(config.name());
+        }
+    }
+
+    public record MachineSource(boolean local, String name) {
+        public MachineSource {
+            if (local) {
+                name = null;
+            } else if (name == null || name.isBlank()) {
+                throw new IllegalArgumentException("Enter a name for the source machine.");
+            } else {
+                name = name.strip();
+            }
         }
     }
 

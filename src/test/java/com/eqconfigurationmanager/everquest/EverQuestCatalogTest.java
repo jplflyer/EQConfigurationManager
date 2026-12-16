@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import com.eqconfigurationmanager.storage.ApplicationDirectories;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EverQuestCatalogTest {
@@ -82,6 +84,60 @@ class EverQuestCatalogTest {
         var installation = catalog.refresh().installations().getFirst();
         assertEquals(fixture.toRealPath().toString(), installation.directory());
         assertEquals("Aster", installation.characters().getFirst().name());
+    }
+
+    @Test
+    void loadsOriginalCatalogAndKeepsServerPreferencesAcrossRescans() throws IOException {
+        Path game = Files.createDirectory(root.resolve("EverQuest"));
+        Path fixture = Files.createFile(game.resolve("Aster_vox.ini"));
+        Path data = Files.createDirectory(root.resolve("data"));
+        JsonMapper.builder().build().writeValue(data.resolve("installations.json").toFile(), Map.of(
+                "installations", List.of(new EverQuestCatalog.Installation(game.toRealPath().toString(), List.of(), true))));
+
+        var catalog = catalog();
+        var discovered = catalog.refresh();
+        assertEquals(List.of(new EverQuestCatalog.Server("vox", true)), discovered.servers());
+        catalog.setManagedServers(List.of(new EverQuestCatalog.Server("vox", false)));
+        Files.delete(fixture);
+        assertEquals(List.of(new EverQuestCatalog.Server("vox", false)), catalog().refresh().servers());
+        Files.createFile(fixture);
+        Files.createFile(game.resolve("Aster_test.ini"));
+
+        var rescanned = catalog().refresh();
+        var installation = rescanned.installations().getFirst();
+        assertEquals(2, installation.characters().size());
+        assertEquals(List.of("test"), rescanned.managedCharacters(installation).stream()
+                .map(EverQuestCatalog.CharacterConfig::server).toList());
+        var reenabled = catalog.setManagedServers(List.of(new EverQuestCatalog.Server("vox", true)));
+        assertEquals(2, reenabled.managedCharacters(installation).size());
+    }
+
+    @Test
+    void assignsOneSourcePerCharacterAcrossInstallationsAndLocalRenames() throws IOException {
+        Path live = Files.createDirectory(root.resolve("Live"));
+        Path copy = Files.createDirectory(root.resolve("Copy"));
+        Files.createFile(live.resolve("Aster_vox.ini"));
+        Files.createFile(live.resolve("Aster_test.ini"));
+        Files.createFile(copy.resolve("UI_aster_VOX_WAR.ini"));
+        var catalog = catalog();
+        catalog.add(live);
+        var initial = catalog.add(copy);
+        var testCharacter = initial.installations().getFirst().characters().getFirst();
+        var voxCharacter = initial.installations().getFirst().characters().getLast();
+        var voxCopy = initial.installations().getLast().characters().getFirst();
+
+        catalog.setMachineName("Game Room");
+        catalog.setCharacterSource(voxCharacter, new EverQuestCatalog.MachineSource(true, null));
+        catalog.setCharacterSource(testCharacter, new EverQuestCatalog.MachineSource(false, " Upstairs "));
+        catalog.setMachineName("Desk PC");
+        var reloaded = catalog().refresh();
+        assertEquals("Desk PC", reloaded.machineName());
+        assertEquals("Desk PC (this machine)", reloaded.sourceLabel(voxCopy));
+        assertEquals("Upstairs", reloaded.sourceLabel(testCharacter));
+
+        catalog.setCharacterSource(voxCopy, null);
+        assertNull(catalog().refresh().sourceFor(voxCharacter));
+        assertEquals("Upstairs", catalog().refresh().sourceLabel(testCharacter));
     }
 
     private EverQuestCatalog catalog() {

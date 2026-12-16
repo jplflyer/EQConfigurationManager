@@ -34,6 +34,10 @@ On Windows, the app checks `%PUBLIC%\Daybreak Game Company\Installed Games\EverQ
 
 The inventory comes from top-level `Character_Server.ini` and `UI_Character_Server.ini` filenames, including class-suffixed files such as `UI_Character_Server_WAR.ini`. The scan groups case variants and persona files under one character per server per installation. It reads filenames only. An old file can therefore still appear in the list after a server transfer or rename. If a registered folder is unavailable, the app shows its last saved scan. [Daybreak character filename guide](https://help.daybreakgames.com/hc/en-us/articles/360001881808-How-do-I-delete-and-regenerate-general-files-for-EverQuest) · [Persona filename examples](https://www.redguides.com/community/threads/character-ini-files-are-potentially-changing-due-to-the-persona-changes.88371/)
 
+Newly discovered servers are managed by default. Open **Manage Servers** and clear a server's checkbox to hide its characters in every installation. Check it again to bring back the characters and their saved source assignments.
+
+The app offers to name this machine on startup when a name hasn't been saved. It prefills the system hostname when available. Click **Save** to accept it or edit the field first. You can change the name later under **Machine Name**. Select a character and click **Set Source** to choose this machine, enter the name of another machine, or leave the source unassigned. The same character on the same server shares the assignment across installations. Assignments are local to this app instance, and an imported copy starts unassigned unless you've already set a source for that character.
+
 ### macOS test folder
 
 The app checks `~/Library/Application Support/EQConfigurationManager/everquest-test` for local test files. To try discovery with synthetic filenames, create the folder and a pair of empty files, then click **Refresh** in the app.
@@ -73,4 +77,4 @@ The application directory service creates the directory when first requested.
 | macOS | `~/Library/Application Support/EQConfigurationManager` |
 | Other | `~/.eq-configuration-manager` |
 
-`installations.json` stores registered paths and the last scan of their character names, server identifiers, and matching filenames. The planned storage files are `config.json` for application settings and `peers.json` for known network peers.
+`installations.json` stores registered paths, character inventories, managed server settings, this machine's name, and per-character source assignments. The planned storage files are `config.json` for application settings and `peers.json` for known network peers.
