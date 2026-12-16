@@ -18,7 +18,8 @@ class EqConfigurationManagerApplicationTest {
     @Test
     void startsAndServesIdentity() throws Exception {
         try (var context = EqConfigurationManagerApplication.start(
-                "--app.desktop.enabled=false", "--server.address=127.0.0.1", "--server.port=0")) {
+                "--app.desktop.enabled=false", "--app.discovery.enabled=false",
+                "--server.address=127.0.0.1", "--server.port=0")) {
             int port = ((WebServerApplicationContext) context).getWebServer().getPort();
             var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/identity"))
                     .timeout(Duration.ofSeconds(5))

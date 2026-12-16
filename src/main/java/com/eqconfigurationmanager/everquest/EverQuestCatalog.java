@@ -16,10 +16,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 import com.eqconfigurationmanager.storage.ApplicationDirectories;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -33,10 +35,12 @@ public class EverQuestCatalog {
             Pattern.CASE_INSENSITIVE);
     private final ApplicationDirectories directories;
     private final JsonMapper json;
+    private final ApplicationEventPublisher events;
 
-    public EverQuestCatalog(ApplicationDirectories directories, JsonMapper json) {
+    public EverQuestCatalog(ApplicationDirectories directories, JsonMapper json, ApplicationEventPublisher events) {
         this.directories = directories;
         this.json = json;
+        this.events = events;
     }
 
     public synchronized Catalog refresh() throws IOException {
@@ -88,7 +92,7 @@ public class EverQuestCatalog {
         previous.servers().forEach(server -> updated.put(server.name(), server));
         servers.forEach(server -> updated.put(server.name(), server));
         return saveIfChanged(file, previous, new Catalog(previous.installations(), List.copyOf(updated.values()),
-                previous.machineName(), previous.characterSources()));
+                previous.machineName(), previous.characterSources(), previous.machineId()));
     }
 
     public synchronized Catalog setMachineName(String name) throws IOException {
@@ -98,8 +102,24 @@ public class EverQuestCatalog {
         }
         Path file = catalogFile();
         Catalog previous = read(file);
-        return saveIfChanged(file, previous, new Catalog(previous.installations(), previous.servers(),
-                machineName, previous.characterSources()));
+        Catalog updated = saveIfChanged(file, previous, new Catalog(previous.installations(), previous.servers(),
+                machineName, previous.characterSources(), previous.machineId()));
+        if (!updated.equals(previous)) {
+            events.publishEvent(new MachineNameChanged(machineName));
+        }
+        return updated;
+    }
+
+    public synchronized LocalMachine localMachine() throws IOException {
+        Path file = catalogFile();
+        Catalog previous = read(file);
+        if (previous.machineId() != null) {
+            return new LocalMachine(previous.machineId(), previous.machineName());
+        }
+        UUID id = UUID.randomUUID();
+        saveIfChanged(file, previous, new Catalog(previous.installations(), previous.servers(),
+                previous.machineName(), previous.characterSources(), id));
+        return new LocalMachine(id, previous.machineName());
     }
 
     public synchronized Catalog setCharacterSource(CharacterConfig character, MachineSource source) throws IOException {
@@ -111,7 +131,7 @@ public class EverQuestCatalog {
             sources.add(new CharacterSource(character.server(), character.name(), source));
         }
         return saveIfChanged(file, previous, new Catalog(previous.installations(), previous.servers(),
-                previous.machineName(), sources));
+                previous.machineName(), sources, previous.machineId()));
     }
 
     private Path defaultDirectory() {
@@ -192,7 +212,7 @@ public class EverQuestCatalog {
     }
 
     public record Catalog(List<Installation> installations, List<Server> servers, String machineName,
-            List<CharacterSource> characterSources) {
+            List<CharacterSource> characterSources, UUID machineId) {
         public Catalog {
             installations = List.copyOf(installations);
             servers = servers == null ? List.of() : List.copyOf(servers);
@@ -200,7 +220,7 @@ public class EverQuestCatalog {
         }
 
         public Catalog(List<Installation> installations) {
-            this(installations, List.of(), null, List.of());
+            this(installations, List.of(), null, List.of(), null);
         }
 
         private Catalog withInstallations(List<Installation> scanned) {
@@ -211,7 +231,7 @@ public class EverQuestCatalog {
                     known.putIfAbsent(character.server(), new Server(character.server(), true));
                 }
             }
-            return new Catalog(scanned, List.copyOf(known.values()), machineName, characterSources);
+            return new Catalog(scanned, List.copyOf(known.values()), machineName, characterSources, machineId);
         }
 
         public List<CharacterConfig> managedCharacters(Installation installation) {
@@ -237,6 +257,10 @@ public class EverQuestCatalog {
             return source.name();
         }
     }
+
+    public record LocalMachine(UUID id, String name) {}
+
+    public record MachineNameChanged(String name) {}
 
     public record Server(String name, boolean managed) {
         public Server {

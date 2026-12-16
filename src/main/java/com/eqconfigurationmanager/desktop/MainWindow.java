@@ -7,8 +7,6 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
-import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +31,8 @@ import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
 
+import com.eqconfigurationmanager.discovery.MachineHostname;
+import com.eqconfigurationmanager.discovery.PeerDiscovery;
 import com.eqconfigurationmanager.everquest.EverQuestCatalog;
 import com.eqconfigurationmanager.everquest.EverQuestCatalog.Catalog;
 import com.eqconfigurationmanager.everquest.EverQuestCatalog.CharacterConfig;
@@ -56,6 +56,7 @@ class MainWindow {
 
     private final ConfigurableApplicationContext context;
     private final EverQuestCatalog catalog;
+    private final PeerDiscovery discovery;
     private final String title;
     private JFrame frame;
     private JComboBox<Installation> installations;
@@ -73,10 +74,11 @@ class MainWindow {
     private boolean offerMachineName = true;
     private String suggestedMachineName = "";
 
-    MainWindow(ConfigurableApplicationContext context, EverQuestCatalog catalog,
+    MainWindow(ConfigurableApplicationContext context, EverQuestCatalog catalog, PeerDiscovery discovery,
             @Value("${spring.application.name}") String title) {
         this.context = context;
         this.catalog = catalog;
+        this.discovery = discovery;
         this.title = title;
     }
 
@@ -147,6 +149,9 @@ class MainWindow {
         settings.add(manageServers);
         settings.add(machineName);
         settings.add(setSource);
+        JButton peers = new JButton("Peers…");
+        peers.addActionListener(event -> PeersDialog.show(frame, discovery));
+        settings.add(peers);
         JPanel footer = new JPanel(new BorderLayout(0, 6));
         footer.add(settings, BorderLayout.NORTH);
         footer.add(status, BorderLayout.SOUTH);
@@ -208,19 +213,6 @@ class MainWindow {
         }
     }
 
-    private String detectHostname() {
-        String computerName = System.getenv("COMPUTERNAME");
-        if (computerName != null && !computerName.isBlank()) {
-            return computerName.strip();
-        }
-        try {
-            return InetAddress.getLocalHost().getHostName();
-        } catch (UnknownHostException e) {
-            log.debug("Could not determine the hostname", e);
-            return "";
-        }
-    }
-
     private void editSource() {
         int row = table.getSelectedRow();
         if (row < 0) {
@@ -271,7 +263,7 @@ class MainWindow {
                 }
                 Catalog updated = task.run();
                 if (firstLoad && updated.machineName() == null) {
-                    detectedHostname = detectHostname();
+                    detectedHostname = MachineHostname.detect();
                 }
                 return updated;
             }

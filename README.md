@@ -61,11 +61,13 @@ The script copies top-level INI files with an underscore in their name. Rerunnin
 
 Each instance runs its own HTTP server and has a client for contacting peers directly. The application has no central server or database. Users will explicitly initiate configuration transfers.
 
-The planned discovery protocol uses UDP broadcast on port 18766. The design calls for a broadcast on startup, responses to startup broadcasts, announcements every 45 seconds or when updates become available, and a two-minute offline timeout. Initial peer status queries are planned over HTTP. Network peer discovery and app-managed transfers are future work.
+Open **Peers** to see machines discovered on the same IPv4 subnet. Each instance sends a UDP broadcast on port 18766 at startup, replies directly to startup messages, and announces itself every 45 seconds and after a machine name change. Peers go offline after two minutes without an announcement. The app checks newly found peers over TCP 18765 at `/api/identity`, and the window displays HTTP reachability separately from UDP presence. The peer list is kept for the current run.
+
+To try discovery, run the app on two computers on the same LAN with the default ports, then open **Peers** on either computer. Use `--app.discovery.enabled=false` to start an instance without LAN discovery. Transfers remain a separate, user-initiated feature.
 
 ### Windows Firewall
 
-From an Administrator Command Prompt, run `scripts\setup-firewall.bat` to allow inbound TCP 18765 and UDP 18766 on the Private network profile from the local subnet. Run `scripts\remove-firewall.bat` from the same type of prompt to remove those rules. The UDP rule prepares for discovery in a future release.
+From an Administrator Command Prompt, run `scripts\setup-firewall.bat` to allow inbound TCP 18765 and UDP 18766 on the Private network profile from the local subnet. Run `scripts\remove-firewall.bat` from the same type of prompt to remove those rules.
 
 ## Application data
 
@@ -77,4 +79,4 @@ The application directory service creates the directory when first requested.
 | macOS | `~/Library/Application Support/EQConfigurationManager` |
 | Other | `~/.eq-configuration-manager` |
 
-`installations.json` stores registered paths, character inventories, managed server settings, this machine's name, and per-character source assignments. The planned storage files are `config.json` for application settings and `peers.json` for known network peers.
+`installations.json` stores registered paths, character inventories, managed server settings, this machine's name and discovery ID, and per-character source assignments. The planned storage files are `config.json` for application settings and `peers.json` for known network peers.

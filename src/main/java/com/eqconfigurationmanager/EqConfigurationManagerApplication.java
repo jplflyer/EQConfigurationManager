@@ -25,6 +25,7 @@ public class EqConfigurationManagerApplication {
     HttpClient peerHttpClient() {
         return HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
+                .proxy(HttpClient.Builder.NO_PROXY)
                 .build();
     }
 }

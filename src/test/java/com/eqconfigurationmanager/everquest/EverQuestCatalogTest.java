@@ -120,6 +120,7 @@ class EverQuestCatalogTest {
         Files.createFile(live.resolve("Aster_test.ini"));
         Files.createFile(copy.resolve("UI_aster_VOX_WAR.ini"));
         var catalog = catalog();
+        var machineId = catalog.localMachine().id();
         catalog.add(live);
         var initial = catalog.add(copy);
         var testCharacter = initial.installations().getFirst().characters().getFirst();
@@ -132,6 +133,7 @@ class EverQuestCatalogTest {
         catalog.setMachineName("Desk PC");
         var reloaded = catalog().refresh();
         assertEquals("Desk PC", reloaded.machineName());
+        assertEquals(machineId, catalog().localMachine().id());
         assertEquals("Desk PC (this machine)", reloaded.sourceLabel(voxCopy));
         assertEquals("Upstairs", reloaded.sourceLabel(testCharacter));
 
@@ -153,6 +155,6 @@ class EverQuestCatalogTest {
                 return data.resolve("everquest-test");
             }
         };
-        return new EverQuestCatalog(directories, JsonMapper.builder().build());
+        return new EverQuestCatalog(directories, JsonMapper.builder().build(), ignored -> {});
     }
 }
