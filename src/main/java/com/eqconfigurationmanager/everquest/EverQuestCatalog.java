@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 import com.eqconfigurationmanager.storage.ApplicationDirectories;
 import lombok.extern.slf4j.Slf4j;
@@ -29,10 +28,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class EverQuestCatalog {
 
-    private static final Pattern CHARACTER_FILE = Pattern.compile(
-            "^(?:UI_)?([a-z][a-z0-9]*)_([a-z0-9-]+)"
-                    + "(?:_(?:BRD|BST|BER|CLR|DRU|ENC|MAG|MNK|NEC|PAL|RNG|ROG|SHD|SHM|WAR|WIZ))?\\.ini$",
-            Pattern.CASE_INSENSITIVE);
     private final ApplicationDirectories directories;
     private final JsonMapper json;
     private final ApplicationEventPublisher events;
@@ -165,9 +160,9 @@ public class EverQuestCatalog {
         Map<CharacterKey, List<String>> characters = new TreeMap<>(Comparator.comparing(CharacterKey::server)
                 .thenComparing(CharacterKey::name, String.CASE_INSENSITIVE_ORDER));
         for (String filename : filenames) {
-            var match = CHARACTER_FILE.matcher(filename);
-            if (match.matches()) {
-                var key = new CharacterKey(match.group(2).toLowerCase(Locale.ROOT), match.group(1));
+            var file = CharacterFilenames.settings(filename);
+            if (file != null) {
+                var key = new CharacterKey(file.persona().server(), file.persona().name());
                 characters.computeIfAbsent(key, ignored -> new ArrayList<>()).add(filename);
             }
         }
@@ -236,9 +231,12 @@ public class EverQuestCatalog {
 
         public List<CharacterConfig> managedCharacters(Installation installation) {
             return installation.characters().stream()
-                    .filter(character -> servers.stream().noneMatch(
-                            server -> !server.managed() && server.name().equals(character.server())))
+                    .filter(character -> isManaged(character.server()))
                     .toList();
+        }
+
+        public boolean isManaged(String name) {
+            return servers.stream().noneMatch(server -> !server.managed() && server.name().equals(name));
         }
 
         public MachineSource sourceFor(CharacterConfig character) {

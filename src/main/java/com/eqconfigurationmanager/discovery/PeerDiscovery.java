@@ -37,7 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class PeerDiscovery {
 
     private static final int UDP_PORT = 18766;
-    private static final int HTTP_PORT = 18765;
+    public static final int HTTP_PORT = 18765;
     private static final long ANNOUNCE_EVERY = Duration.ofSeconds(45).toNanos();
     private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(3);
 
@@ -221,5 +221,5 @@ public class PeerDiscovery {
 
     public enum HttpStatus { NOT_CHECKED, CHECKING, REACHABLE, UNREACHABLE }
 
-    public record Peer(String name, String address, boolean online, HttpStatus httpStatus) {}
+    public record Peer(UUID id, String name, String address, boolean online, HttpStatus httpStatus) {}
 }

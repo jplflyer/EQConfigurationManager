@@ -52,9 +52,12 @@ final class PeerDirectory {
     }
 
     synchronized List<Peer> snapshot(long now) {
-        return peers.values().stream()
-                .map(observation -> new Peer(observation.name(), observation.address().getHostAddress(),
-                        observation.online(now), observation.http()))
+        return peers.entrySet().stream()
+                .map(entry -> {
+                    Observation observation = entry.getValue();
+                    return new Peer(entry.getKey(), observation.name(), observation.address().getHostAddress(),
+                            observation.online(now), observation.http());
+                })
                 .sorted(Comparator.comparing(Peer::online).reversed()
                         .thenComparing(Peer::name, String.CASE_INSENSITIVE_ORDER)
                         .thenComparing(Peer::address))

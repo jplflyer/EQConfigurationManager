@@ -57,13 +57,25 @@ bash scripts/import-everquest-test.sh player@gaming-pc '/D:/Games/EverQuest'
 
 The script copies top-level INI files with an underscore in their name. Rerunning it replaces matching local filenames and keeps other local files. To keep imports from separate machines apart, supply an absolute local directory as the third argument and register it with **Add Folder**. Click **Refresh** after each import.
 
+## Copy character configurations
+
+For a network copy, open **Peers** on the machine that has the files. Select the receiving machine and check **Allow Copy From This Machine**. The receiving machine can then select this source in **Copy**. The permission is saved for that peer. Clear the checkbox on the source to revoke it.
+
+On the machine that will receive the files, select an installation and open **Copy**. The four actions open the same dialog. New-character and different-machine copies start with all categories checked. New-persona copies start with UI and hotkeys checked. Switching back starts with no categories checked.
+
+Choose the source character and persona from a local installation or a machine that has granted it copy access, then choose a destination in a local installation. For a new character or persona, log into it once so EverQuest creates its files, then log out and click **Refresh**. The two machine-move actions also offer to create matching files in a local installation if the persona is missing there. Clear **UI Elements** when you want to keep the layout for a different screen resolution.
+
+The file preview updates when you change the source, destination, or categories. It shows both filenames, what each file contains, and when each copy was last updated in local time. Existing files that will be replaced are flagged in red. Identical files are skipped, and the preview lists any selected categories with no source files. Replaced files are backed up under `copy-backups` in the app data directory.
+
+The app uses the destination's character, server, and persona filenames. Advanced Loot files under `userdata` belong to the character and are shared across personas.
+
 ## Local networking
 
 Each instance runs its own HTTP server and has a client for contacting peers directly. The application has no central server or database. Users will explicitly initiate configuration transfers.
 
 Open **Peers** to see machines discovered on the same IPv4 subnet. Each instance sends a UDP broadcast on port 18766 at startup, replies directly to startup messages, and announces itself every 45 seconds and after a machine name change. Peers go offline after two minutes without an announcement. The app checks newly found peers over TCP 18765 at `/api/identity`, and the window displays HTTP reachability separately from UDP presence. The peer list is kept for the current run.
 
-To try discovery, run the app on two computers on the same LAN with the default ports, then open **Peers** on either computer. Use `--app.discovery.enabled=false` to start an instance without LAN discovery. Transfers remain a separate, user-initiated feature.
+To try discovery, run the app on two computers on the same LAN with the default ports, then open **Peers** on either computer. Use `--app.discovery.enabled=false` to start an instance without LAN discovery. Use **Copy** to start a configuration transfer.
 
 ### Windows Firewall
 
@@ -79,4 +91,4 @@ The application directory service creates the directory when first requested.
 | macOS | `~/Library/Application Support/EQConfigurationManager` |
 | Other | `~/.eq-configuration-manager` |
 
-`installations.json` stores registered paths, character inventories, managed server settings, this machine's name and discovery ID, and per-character source assignments. The planned storage files are `config.json` for application settings and `peers.json` for known network peers.
+`installations.json` stores registered paths, character inventories, managed server settings, this machine's name and discovery ID, and per-character source assignments. `copy-access.json` stores this machine's copy identity and the peers it has granted copy access. The planned storage files are `config.json` for application settings and `peers.json` for known network peers.
