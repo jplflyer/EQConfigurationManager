@@ -246,3 +246,16 @@ No, not money. But if you want to help make this tool more useful, there are two
 * Offer feedback for improvements. Maybe indicate which would be really helpful and which are just kinda cool.
 * If you're a dev, fork the repo, make the enhancements yourself, and issue Pull Requests. You might have to
 ping me in game for me to notice them.
+
+# About AI In Software Development
+This program was heavily assisted by Codex, which is OpenAI's agentic development tool. I do not "vibe code". That's
+what people who don't know what coding is like do. I'm a professional software developer with 45 years of experience.
+I've been programming Java since the late 90s and a wide variety of languages going back to the late 70s.
+
+And I use agentic development <i>heavily</i>.
+
+That being said, if you know how to vibe code at all, great. This is not a professional product I'm asking money for,
+and the security requirements are not extensive. Go for it.
+
+If you want to know more about agentic development from someone who uses it professionally, catch me in game.
+I'm Sinnder on Agnarr.
