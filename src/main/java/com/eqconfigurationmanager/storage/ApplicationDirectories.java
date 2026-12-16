@@ -16,8 +16,19 @@ public class ApplicationDirectories {
         return Files.createDirectories(resolve());
     }
 
-    public Path macTestInstallation() {
-        return resolve().resolve("everquest-test");
+    public Path defaultEverQuestInstallation() {
+        String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
+        if (os.startsWith("windows")) {
+            String publicDirectory = System.getenv("PUBLIC");
+            Path base = publicDirectory == null || publicDirectory.isBlank()
+                    ? Path.of(System.getenv().getOrDefault("SystemDrive", "C:") + "\\Users\\Public")
+                    : Path.of(publicDirectory);
+            return base.resolve(Path.of("Daybreak Game Company", "Installed Games", "EverQuest"));
+        }
+        if (os.startsWith("mac")) {
+            return resolve().resolve("everquest-test");
+        }
+        return null;
     }
 
     private Path resolve() {

@@ -50,7 +50,7 @@ The app offers to name this machine on startup when a name hasn't been saved. It
 
 ### macOS test folder
 
-The app checks `~/Library/Application Support/EQConfigurationManager/everquest-test` for local test files. To try discovery with synthetic filenames, create the folder and a pair of empty files, then click **Refresh** in the app.
+The app checks `~/Library/Application Support/EQConfigurationManager/everquest-test` for manual testing. The Maven tests use their own temporary installation and app data folders. To try discovery with synthetic filenames, create the folder and a pair of empty files, then click **Refresh** in the app.
 
 ```sh
 eq_test_dir="$HOME/Library/Application Support/EQConfigurationManager/everquest-test"

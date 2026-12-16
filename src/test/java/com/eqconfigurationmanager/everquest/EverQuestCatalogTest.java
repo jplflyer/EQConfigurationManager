@@ -8,8 +8,6 @@ import java.util.Map;
 
 import com.eqconfigurationmanager.storage.ApplicationDirectories;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -73,8 +71,7 @@ class EverQuestCatalogTest {
     }
 
     @Test
-    @EnabledOnOs(OS.MAC)
-    void picksUpTheMacTestFolderOnRefresh() throws IOException {
+    void picksUpTheDefaultInstallationOnRefresh() throws IOException {
         var catalog = catalog();
         assertTrue(catalog.refresh().installations().isEmpty());
 
@@ -151,7 +148,7 @@ class EverQuestCatalogTest {
             }
 
             @Override
-            public Path macTestInstallation() {
+            public Path defaultEverQuestInstallation() {
                 return data.resolve("everquest-test");
             }
         };

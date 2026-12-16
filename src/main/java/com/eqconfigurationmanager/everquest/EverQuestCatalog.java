@@ -46,7 +46,7 @@ public class EverQuestCatalog {
             installations.put(Path.of(installation.directory()), installation);
         }
 
-        Path defaultDirectory = defaultDirectory();
+        Path defaultDirectory = directories.defaultEverQuestInstallation();
         if (defaultDirectory != null && Files.isDirectory(defaultDirectory)) {
             Path path = defaultDirectory.toRealPath();
             installations.putIfAbsent(path, new Installation(path.toString(), List.of(), false));
@@ -127,21 +127,6 @@ public class EverQuestCatalog {
         }
         return saveIfChanged(file, previous, new Catalog(previous.installations(), previous.servers(),
                 previous.machineName(), sources, previous.machineId()));
-    }
-
-    private Path defaultDirectory() {
-        String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
-        if (os.startsWith("windows")) {
-            String publicDirectory = System.getenv("PUBLIC");
-            Path base = publicDirectory == null || publicDirectory.isBlank()
-                    ? Path.of(System.getenv().getOrDefault("SystemDrive", "C:") + "\\Users\\Public")
-                    : Path.of(publicDirectory);
-            return base.resolve(Path.of("Daybreak Game Company", "Installed Games", "EverQuest"));
-        }
-        if (os.startsWith("mac")) {
-            return directories.macTestInstallation();
-        }
-        return null;
     }
 
     private Installation scan(Path directory) throws IOException {

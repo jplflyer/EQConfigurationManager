@@ -42,7 +42,7 @@ class ConfigurationCopyTest {
             }
 
             @Override
-            public Path macTestInstallation() {
+            public Path defaultEverQuestInstallation() {
                 return root.resolve("unused");
             }
         };
