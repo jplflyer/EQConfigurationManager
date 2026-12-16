@@ -10,15 +10,14 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
-import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
-import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -27,12 +26,10 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
-import javax.swing.JTable;
 import javax.swing.JTextField;
-import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
-import javax.swing.table.DefaultTableModel;
+import javax.swing.Timer;
 
 import com.eqconfigurationmanager.discovery.MachineHostname;
 import com.eqconfigurationmanager.discovery.PeerDiscovery;
@@ -41,7 +38,6 @@ import com.eqconfigurationmanager.everquest.ConfigurationCopy.Choice;
 import com.eqconfigurationmanager.everquest.ConfigurationCopy.ExportRequest;
 import com.eqconfigurationmanager.everquest.EverQuestCatalog;
 import com.eqconfigurationmanager.everquest.EverQuestCatalog.Catalog;
-import com.eqconfigurationmanager.everquest.EverQuestCatalog.CharacterConfig;
 import com.eqconfigurationmanager.everquest.EverQuestCatalog.Installation;
 import com.eqconfigurationmanager.everquest.EverQuestCatalog.MachineSource;
 import com.eqconfigurationmanager.everquest.EverQuestCatalog.Server;
@@ -69,11 +65,11 @@ class MainWindow {
     private final RemoteCopies remoteCopies;
     private final String title;
     private JFrame frame;
-    private JComboBox<Installation> installations;
     private Catalog current = new Catalog(List.of());
-    private List<CharacterConfig> visibleCharacters = List.of();
-    private JTable table;
-    private DefaultTableModel characters;
+    private CharacterTree characters;
+    private PeerInventory peerInventory = new PeerInventory(List.of(), List.of(), List.of());
+    private SwingWorker<PeerInventory, Void> peerWorker;
+    private Timer peerRefresh;
     private JLabel status;
     private JButton addFolder;
     private JButton refresh;
@@ -116,16 +112,13 @@ class MainWindow {
             frame.setLocationRelativeTo(null);
             frame.setVisible(true);
             scan(null);
+            peerRefresh = new Timer(15_000, event -> refreshPeerInventory());
+            peerRefresh.start();
             log.info("Desktop window is ready");
         });
     }
 
     private JPanel createContent() {
-        installations = new JComboBox<>();
-        installations.addActionListener(event -> showSelection());
-        JLabel installationLabel = new JLabel("Installation");
-        installationLabel.setLabelFor(installations);
-
         addFolder = new JButton("Add Folder…");
         addFolder.addActionListener(event -> chooseFolder());
         refresh = new JButton("Refresh");
@@ -135,19 +128,9 @@ class MainWindow {
         actions.add(addFolder);
         actions.add(refresh);
         JPanel toolbar = new JPanel(new BorderLayout(8, 0));
-        toolbar.add(installationLabel, BorderLayout.WEST);
-        toolbar.add(installations, BorderLayout.CENTER);
         toolbar.add(actions, BorderLayout.EAST);
 
-        characters = new DefaultTableModel(new String[]{"Server", "Character", "Config files", "Source machine"}, 0) {
-            @Override
-            public boolean isCellEditable(int row, int column) {
-                return false;
-            }
-        };
-        table = new JTable(characters);
-        table.setFillsViewportHeight(true);
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        characters = new CharacterTree();
         status = new JLabel(" ");
 
         manageServers = new JButton("Manage Servers…");
@@ -166,14 +149,17 @@ class MainWindow {
             copyActions.add(action);
         }
         copy.addActionListener(event -> copyActions.show(copy, 0, copy.getHeight()));
-        table.getSelectionModel().addListSelectionListener(event -> updateCharacterActions());
+        characters.addTreeSelectionListener(event -> updateCharacterActions());
         JPanel settings = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
         settings.add(manageServers);
         settings.add(machineName);
         settings.add(setSource);
         settings.add(copy);
         JButton peers = new JButton("Peers…");
-        peers.addActionListener(event -> PeersDialog.show(frame, discovery, remoteCopies));
+        peers.addActionListener(event -> {
+            PeersDialog.show(frame, discovery, remoteCopies);
+            refreshPeerInventory();
+        });
         settings.add(peers);
         JPanel footer = new JPanel(new BorderLayout(0, 6));
         footer.add(settings, BorderLayout.NORTH);
@@ -182,7 +168,7 @@ class MainWindow {
         JPanel content = new JPanel(new BorderLayout(0, 10));
         content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         content.add(toolbar, BorderLayout.NORTH);
-        content.add(new JScrollPane(table), BorderLayout.CENTER);
+        content.add(new JScrollPane(characters), BorderLayout.CENTER);
         content.add(footer, BorderLayout.SOUTH);
         return content;
     }
@@ -197,7 +183,7 @@ class MainWindow {
     }
 
     private void scan(Path folderToAdd) {
-        update("Scanning EverQuest folders…", folderToAdd,
+        update("Scanning EverQuest folders…",
                 folderToAdd == null ? catalog::refresh : () -> catalog.add(folderToAdd));
     }
 
@@ -205,7 +191,7 @@ class MainWindow {
         JPanel choices = new JPanel();
         choices.setLayout(new BoxLayout(choices, BoxLayout.PAGE_AXIS));
         List<JCheckBox> boxes = new ArrayList<>();
-        for (Server server : current.servers()) {
+        for (Server server : knownServers()) {
             JCheckBox box = new JCheckBox(server.name(), server.managed());
             choices.add(box);
             boxes.add(box);
@@ -215,7 +201,7 @@ class MainWindow {
         if (JOptionPane.showConfirmDialog(frame, scroll, "Managed Servers", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
             List<Server> servers = boxes.stream().map(box -> new Server(box.getText(), box.isSelected())).toList();
-            update("Saving server settings…", null, () -> catalog.setManagedServers(servers));
+            update("Saving server settings…", () -> catalog.setManagedServers(servers));
         }
     }
 
@@ -232,16 +218,16 @@ class MainWindow {
                 JOptionPane.showMessageDialog(frame, "Enter a name for this machine.");
                 return;
             }
-            update("Saving machine name…", null, () -> catalog.setMachineName(name));
+            update("Saving machine name…", () -> catalog.setMachineName(name));
         }
     }
 
     private void editSource() {
-        int row = table.getSelectedRow();
-        if (row < 0) {
+        var selected = characters.selectedCharacter();
+        if (selected == null) {
             return;
         }
-        var character = visibleCharacters.get(row);
+        var character = selected.character();
         var previous = current.sourceFor(character);
         String[] options = {"This Machine", "Another Machine…", "Unassigned"};
         int choice = JOptionPane.showOptionDialog(frame,
@@ -266,34 +252,37 @@ class MainWindow {
             case 2 -> source = null;
             default -> { return; }
         }
-        update("Saving character source…", null, () -> catalog.setCharacterSource(character, source));
+        update("Saving character source…", () -> catalog.setCharacterSource(character, source));
     }
 
     private void copy(CopyDialog.Reason reason) {
-        int row = table.getSelectedRow();
-        var installation = (Installation) installations.getSelectedItem();
-        if (installation == null || !installation.available()) {
-            return;
-        }
-        var character = row < 0 ? null : visibleCharacters.get(row);
+        var selection = characters.selectedCharacter();
         Catalog inventory = current;
+        cancelPeerRefresh();
         setBusy(true);
         status.setText("Looking up copy sources…");
-        new SwingWorker<CopySources, Void>() {
+        new SwingWorker<PeerInventory, Void>() {
             @Override
-            protected CopySources doInBackground() throws InterruptedException, ExecutionException {
-                return findCopySources(inventory);
+            protected PeerInventory doInBackground() throws InterruptedException, ExecutionException {
+                return loadPeerInventory();
             }
 
             @Override
             protected void done() {
+                if (!frame.isDisplayable()) {
+                    return;
+                }
                 try {
+                    peerInventory = get();
                     setBusy(false);
-                    openCopyDialog(reason, installation, character, inventory, get());
+                    showInventory();
+                    openCopyDialog(reason, selection, inventory);
                 } catch (ExecutionException e) {
+                    setBusy(false);
                     log.warn("Could not load copy sources", e.getCause());
                     status.setText("Could not load copy sources.");
                 } catch (InterruptedException e) {
+                    setBusy(false);
                     Thread.currentThread().interrupt();
                     status.setText("Copy source lookup was interrupted.");
                 }
@@ -301,71 +290,117 @@ class MainWindow {
         }.execute();
     }
 
-    private CopySources findCopySources(Catalog inventory) throws InterruptedException, ExecutionException {
-        var sources = new ArrayList<CopyDialog.Source>();
-        var local = ConfigurationCopy.choices(inventory);
-        for (Choice choice : local) {
-            sources.add(new CopyDialog.Source(choice, null, null));
+    private void refreshPeerInventory() {
+        if (busy || peerWorker != null || !frame.isDisplayable()) {
+            return;
         }
+        peerWorker = new SwingWorker<>() {
+            @Override
+            protected PeerInventory doInBackground() throws InterruptedException, ExecutionException {
+                return loadPeerInventory();
+            }
+
+            @Override
+            protected void done() {
+                if (peerWorker != this) {
+                    return;
+                }
+                peerWorker = null;
+                try {
+                    peerInventory = get();
+                    showInventory();
+                } catch (ExecutionException e) {
+                    log.warn("Could not load peer inventories", e.getCause());
+                    if (!busy) {
+                        status.setText("Could not load peer inventories.");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        peerWorker.execute();
+    }
+
+    private void cancelPeerRefresh() {
+        if (peerWorker != null) {
+            peerWorker.cancel(true);
+            peerWorker = null;
+        }
+    }
+
+    private PeerInventory loadPeerInventory() throws InterruptedException, ExecutionException {
+        var sources = new ArrayList<CopyDialog.Source>();
         var unavailable = new ArrayList<String>();
+        var restricted = new ArrayList<String>();
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
             var queries = discovery.snapshot().stream().filter(PeerDiscovery.Peer::online)
                     .map(peer -> workers.submit(() -> {
                         try {
-                            return new PeerSources(peer, remoteCopies.choices(peer));
+                            return new PeerSources(peer, remoteCopies.choices(peer), false);
                         } catch (RemoteCopies.AccessDenied e) {
-                            return new PeerSources(peer, List.of());
+                            return new PeerSources(peer, List.of(), true);
                         } catch (IOException | JacksonException e) {
                             log.debug("Could not load copy sources from {}", peer.name(), e);
-                            return new PeerSources(peer, null);
+                            return new PeerSources(peer, null, false);
                         }
                     })).toList();
             for (var query : queries) {
                 var result = query.get();
                 if (result.choices() == null) {
                     unavailable.add(result.peer().name());
-                    continue;
-                }
-                for (var choice : result.choices()) {
-                    if (inventory.isManaged(choice.persona().server())) {
+                } else if (result.restricted()) {
+                    restricted.add(result.peer().name());
+                } else {
+                    for (var choice : result.choices()) {
                         sources.add(new CopyDialog.Source(null, result.peer(), choice));
                     }
                 }
             }
         }
-        return new CopySources(List.copyOf(sources), local, List.copyOf(unavailable));
+        return new PeerInventory(List.copyOf(sources), List.copyOf(unavailable), List.copyOf(restricted));
     }
 
-    private void openCopyDialog(CopyDialog.Reason reason, Installation installation, CharacterConfig character,
-            Catalog inventory, CopySources results) {
-        if (results.sources().isEmpty()) {
-            status.setText("No copy sources available.");
+    private void openCopyDialog(CopyDialog.Reason reason, CharacterTree.Selection selection, Catalog inventory) {
+        var local = ConfigurationCopy.choices(inventory);
+        var sources = new ArrayList<CopyDialog.Source>();
+        local.forEach(choice -> sources.add(new CopyDialog.Source(choice, null, null)));
+        peerInventory.sources().stream().filter(source -> inventory.isManaged(source.persona().server()))
+                .forEach(sources::add);
+        if (sources.isEmpty()) {
             JOptionPane.showMessageDialog(frame, "Add a local copy source or allow this machine to copy in Peers on the source PC.");
             return;
         }
-        CopyDialog.Source selected = null;
-        if (character != null) {
-            var candidates = results.sources().stream()
-                    .filter(source -> source.persona().name().equalsIgnoreCase(character.name())
-                            && source.persona().server().equals(character.server())).toList();
-            var assigned = inventory.sourceFor(character);
-            if (reason == CopyDialog.Reason.OTHER_MACHINE && assigned != null && !assigned.local()) {
-                selected = candidates.stream().filter(source -> source.peer() != null
-                        && source.peer().name().equalsIgnoreCase(assigned.name())).findFirst().orElse(null);
-            }
-            if (selected == null) {
-                selected = candidates.stream().filter(source -> source.local() != null
-                        && source.local().directory().equals(installation.directory())).findFirst().orElse(null);
-            }
-        }
+
+        var selected = selectCopySource(reason, selection, inventory, sources);
         var folders = inventory.installations().stream().filter(Installation::available).map(Installation::directory).toList();
-        var request = CopyDialog.show(frame, reason, results.sources(), selected, results.local(), folders,
-                results.unavailable(), this::previewCopy);
-        if (request == null) {
-            showSelection();
-            return;
+        var request = CopyDialog.show(frame, reason, sources, selected, local, folders,
+                peerInventory.unavailable(), this::previewCopy);
+        if (request != null) {
+            runCopy(request);
         }
-        runCopy(request);
+    }
+
+    private static CopyDialog.Source selectCopySource(CopyDialog.Reason reason, CharacterTree.Selection selection,
+            Catalog inventory, List<CopyDialog.Source> sources) {
+        if (selection == null) {
+            return null;
+        }
+        var candidates = sources.stream().filter(source -> source.persona().matches(selection.persona())).toList();
+        if (selection.location() != null) {
+            String selected = CharacterTree.sourceKey(selection.location());
+            return candidates.stream().filter(source -> CharacterTree.sourceKey(source).equals(selected))
+                    .findFirst().orElse(null);
+        }
+        var assigned = inventory.sourceFor(selection.character());
+        if (reason == CopyDialog.Reason.OTHER_MACHINE && assigned != null && !assigned.local()) {
+            for (var source : candidates) {
+                if (source.peer() != null && source.peer().name().equalsIgnoreCase(assigned.name())) {
+                    return source;
+                }
+            }
+        }
+        return candidates.isEmpty() ? null : candidates.getFirst();
     }
 
     private ConfigurationCopy.Preview previewCopy(CopyDialog.Selection selection) throws IOException {
@@ -424,21 +459,15 @@ class MainWindow {
         JOptionPane.showMessageDialog(frame, summary.toString(), "Copy Complete", JOptionPane.INFORMATION_MESSAGE);
     }
 
-    private void update(String message, Path folderToAdd, CatalogTask task) {
-        var selected = (Installation) installations.getSelectedItem();
+    private void update(String message, CatalogTask task) {
         boolean firstLoad = offerMachineName;
         setBusy(true);
         status.setText(message);
-
         new SwingWorker<Catalog, Void>() {
-            private String preferredDirectory = selected == null ? null : selected.directory();
             private String detectedHostname;
 
             @Override
             protected Catalog doInBackground() throws IOException {
-                if (folderToAdd != null) {
-                    preferredDirectory = folderToAdd.toRealPath().toString();
-                }
                 Catalog updated = task.run();
                 if (firstLoad && updated.machineName() == null) {
                     detectedHostname = MachineHostname.detect();
@@ -450,11 +479,6 @@ class MainWindow {
             protected void done() {
                 try {
                     current = get();
-                    var updated = current.installations();
-                    installations.setModel(new DefaultComboBoxModel<>(updated.toArray(Installation[]::new)));
-                    updated.stream().filter(installation -> installation.directory().equals(preferredDirectory))
-                            .findFirst().ifPresent(installations::setSelectedItem);
-                    showSelection();
                     frame.setTitle(current.machineName() == null ? title : title + " — " + current.machineName());
                     if (detectedHostname != null) {
                         suggestedMachineName = detectedHostname;
@@ -465,14 +489,17 @@ class MainWindow {
                         });
                     }
                     offerMachineName = false;
+                    setBusy(false);
+                    showInventory();
+                    refreshPeerInventory();
                 } catch (ExecutionException e) {
+                    setBusy(false);
                     log.warn("Could not update the EverQuest catalog", e.getCause());
                     status.setText("Could not update the EverQuest catalog. See the application log.");
                 } catch (InterruptedException e) {
+                    setBusy(false);
                     Thread.currentThread().interrupt();
                     status.setText("EverQuest catalog update was interrupted.");
-                } finally {
-                    setBusy(false);
                 }
             }
         }.execute();
@@ -480,47 +507,50 @@ class MainWindow {
 
     private void setBusy(boolean busy) {
         this.busy = busy;
-        installations.setEnabled(!busy && installations.getItemCount() > 0);
         refresh.setEnabled(!busy);
         addFolder.setEnabled(!busy);
         machineName.setEnabled(!busy);
-        manageServers.setEnabled(!busy && !current.servers().isEmpty());
         updateCharacterActions();
     }
 
     private void updateCharacterActions() {
-        boolean selected = !busy && table.getSelectedRow() >= 0;
-        setSource.setEnabled(selected);
-        var installation = (Installation) installations.getSelectedItem();
-        copy.setEnabled(!busy && installation != null && installation.available());
+        setSource.setEnabled(!busy && characters.selectedCharacter() != null);
+        manageServers.setEnabled(!busy && !knownServers().isEmpty());
+        copy.setEnabled(!busy && characters.hasCharacters() && current.installations().stream().anyMatch(Installation::available));
     }
 
-    private record CopySources(List<CopyDialog.Source> sources, List<Choice> local, List<String> unavailable) {}
+    private List<Server> knownServers() {
+        var servers = new TreeMap<String, Server>();
+        current.servers().forEach(server -> servers.put(server.name(), server));
+        for (var source : peerInventory.sources()) {
+            String server = source.persona().server();
+            servers.putIfAbsent(server, new Server(server, true));
+        }
+        return List.copyOf(servers.values());
+    }
 
-    private record PeerSources(PeerDiscovery.Peer peer, List<ConfigurationCopy.ExportChoice> choices) {}
-
-    private void showSelection() {
-        characters.setRowCount(0);
-        var installation = (Installation) installations.getSelectedItem();
-        visibleCharacters = installation == null ? List.of() : current.managedCharacters(installation);
-        if (installation == null) {
-            status.setText("No EverQuest folders found. Choose Add Folder to register one.");
+    private void showInventory() {
+        characters.showInventory(current, peerInventory.sources());
+        updateCharacterActions();
+        if (busy) {
             return;
         }
-        for (var character : visibleCharacters) {
-            characters.addRow(new Object[]{character.server(), character.name(), character.files().size(),
-                    current.sourceLabel(character)});
-        }
-        if (!installation.available()) {
-            status.setText("Folder unavailable. Showing the last saved scan.");
-        } else if (installation.characters().isEmpty()) {
-            status.setText("No character configuration files found in this folder.");
-        } else if (visibleCharacters.isEmpty()) {
-            status.setText("All characters in this folder are on unmanaged servers.");
+        if (!peerInventory.unavailable().isEmpty()) {
+            status.setText("Could not load characters from " + String.join(", ", peerInventory.unavailable()) + ".");
+        } else if (current.installations().stream().noneMatch(Installation::available)) {
+            status.setText("Choose Add Folder to register a local EverQuest installation.");
+        } else if (!peerInventory.restricted().isEmpty()) {
+            status.setText("Copy access needed to show characters from " + String.join(", ", peerInventory.restricted()) + ".");
+        } else if (!characters.hasCharacters()) {
+            status.setText("No characters found in local folders or on peers that allow copying.");
         } else {
             status.setText(" ");
         }
     }
+
+    private record PeerInventory(List<CopyDialog.Source> sources, List<String> unavailable, List<String> restricted) {}
+
+    private record PeerSources(PeerDiscovery.Peer peer, List<ConfigurationCopy.ExportChoice> choices, boolean restricted) {}
 
     @FunctionalInterface
     private interface CatalogTask {
@@ -530,6 +560,10 @@ class MainWindow {
     @PreDestroy
     void dispose() {
         SwingUtilities.invokeLater(() -> {
+            if (peerRefresh != null) {
+                peerRefresh.stop();
+            }
+            cancelPeerRefresh();
             if (frame != null) {
                 frame.dispose();
             }

@@ -41,9 +41,13 @@ public class ConfigurationCopy {
     }
 
     public static List<Choice> choices(Catalog inventory) {
+        return choices(inventory, false);
+    }
+
+    public static List<Choice> choices(Catalog inventory, boolean includeUnavailable) {
         var choices = new ArrayList<Choice>();
         for (var installation : inventory.installations()) {
-            if (!installation.available()) {
+            if (!installation.available() && !includeUnavailable) {
                 continue;
             }
             for (var character : inventory.managedCharacters(installation)) {

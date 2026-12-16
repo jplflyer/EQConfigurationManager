@@ -43,6 +43,8 @@ final class CopyDialog {
         var to = new JComboBox<DestinationEntry>();
         if (selected != null) {
             from.setSelectedItem(new SourceEntry(selected, multipleFolders));
+        } else {
+            from.setSelectedIndex(-1);
         }
         var renderer = new DefaultListCellRenderer();
         renderer.putClientProperty("html.disable", true);
@@ -200,7 +202,7 @@ final class CopyDialog {
             }
             var persona = source.remote().persona();
             return persona.name() + " (" + persona.className() + ") · " + persona.server() + " · "
-                    + source.peer().name() + " · " + source.remote().folder();
+                    + source.peer().name() + " (" + source.peer().address() + ") · " + source.remote().folder();
         }
     }
 
